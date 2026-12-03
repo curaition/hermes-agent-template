@@ -12,4 +12,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # (`python -m scripts.ops.apply_agent_rules --target hermes --out ops/hermes/rules.md`, CUR-1539)
 # and appended last so the universal rules close the persona. Never hand-edit it; the product
 # repo's `check_agent_rules_parity --hermes` proves it current.
-cat "$here/soul_prefix.md"; printf '\n'; cat "$here/../GUARDRAILS.md"; printf '\n'; cat "$here/rules.md"
+cat "$here/soul_prefix.md"; printf '\n'; cat "$here/../GUARDRAILS.md"; printf '\n'
+# Drop the rule-id comments: ids containing "secret"/"system" trip Hermes's html_comment_injection
+# scan, which blocks the WHOLE file. rules.md keeps them for the parity check.
+sed -E '/^<!-- rule-id: [a-z0-9-]+( priority: [0-9]+)? -->$/d' "$here/rules.md"
