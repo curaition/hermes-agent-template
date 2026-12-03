@@ -67,12 +67,15 @@ def test_env_example_has_no_values():
 
 
 def test_render_soul_is_persona_plus_guardrails(tmp_path):
+    import re
     import subprocess
     root = pathlib.Path(__file__).resolve().parents[1]
     out = subprocess.run(["bash", str(root / "ops/hermes/render_soul.sh")], check=True, capture_output=True, text=True).stdout
     prefix = (root / "ops/hermes/soul_prefix.md").read_text()
     guard = (root / "ops/GUARDRAILS.md").read_text()
     rules = (root / "ops/hermes/rules.md").read_text()
+    # rule-id comments are left out on purpose: Hermes blocks SOUL.md because of them
+    rules = re.sub(r"^<!-- rule-id: .*-->\n", "", rules, flags=re.M)
     assert out.startswith(prefix)
     assert guard in out
     assert out.endswith(rules)                      # universal rules close the persona (CUR-1539)
@@ -379,3 +382,19 @@ def test_release_prompt_never_writes_the_train_body_and_gates_on_it_being_curren
     assert "train-body.yml" in p and "train body stale" in p
     assert "train body current (step 2); CI summary green" in p
 
+
+def test_rendered_soul_passes_hermes_html_comment_scan():
+    """Hermes drops all of SOUL.md if this pattern (tools/threat_patterns.py) matches."""
+    import re
+    import subprocess
+    from pathlib import Path
+
+    ops = Path(__file__).resolve().parents[1] / "ops"
+    out = subprocess.run(
+        ["bash", str(ops / "hermes" / "render_soul.sh")], capture_output=True, text=True, check=True
+    ).stdout
+    pattern = r"<!--[^>]{0,512}(?:ignore|override|system|secret|hidden)[^>]{0,512}-->"
+    assert re.findall(pattern, out, re.I) == []
+    rules = (ops / "hermes" / "rules.md").read_text()
+    for heading in re.findall(r"^### .+$", rules, re.M):
+        assert heading in out
