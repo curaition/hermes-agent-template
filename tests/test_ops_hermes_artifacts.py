@@ -322,6 +322,15 @@ def test_owner_prompt_orders_the_loop_mint_worktree_preflight_push():
     assert "Never `gh pr merge`, never `--auto`" in p
 
 
+def test_owner_prompt_asks_for_a_recheck_before_the_pr_is_queued():
+    p = _render("patterns", "live")
+    create = p.index("gh pr create --repo curaition/curaition --base integration")
+    queue = p.index("--add-label queue")
+    for needle in ("## Recheck", "Recheck: none — <reason>"):
+        assert create < p.index(needle) < queue
+    assert "Recheck: none" in (OPS / "rules.md").read_text()
+
+
 def test_owner_prompt_carries_the_six_owner_rules_and_the_hard_stops():
     p = _render("video_pipeline", "live")
     for needle in ("(1) one PR per run", "(2) Size S", "(3) the diff touches only", "(4) skip-list paths",

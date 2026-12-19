@@ -1,4 +1,4 @@
-<!-- agent-rules: vendored src-sha:8617a230f242 — generated from docs/ops/GUARDRAILS.md "Universal hard rules (every role)" by `python -m scripts.ops.apply_agent_rules --target hermes`. Never edit by hand: `python -m scripts.ci.check_agent_rules_parity --hermes <this file>` fails on drift. -->
+<!-- agent-rules: vendored src-sha:be00a0f1b919 — generated from docs/ops/GUARDRAILS.md "Universal hard rules (every role)" by `python -m scripts.ops.apply_agent_rules --target hermes`. Never edit by hand: `python -m scripts.ci.check_agent_rules_parity --hermes <this file>` fails on drift. -->
 ## Universal hard rules (every role)
 
 These rules bind every role, including you. They are the same rules Claude Code follows and the Hindsight directives carry; the canonical text lives in the product repo and is vendored here.
@@ -33,7 +33,7 @@ Labels: `hermes` + exactly one area label for agent-filed issues (`hermes-propos
 
 ### PR bodies start with Closes CUR-XXXX
 <!-- rule-id: pr-bodies-start-with-closes-cur-xxxx priority: 10 -->
-PR bodies start `Closes CUR-XXXX` and are passed via `--body-file` (Linear autoclose).
+PR bodies start `Closes CUR-XXXX` and are passed via `--body-file` (Linear autoclose). A body that closes a ticket also carries a `## Recheck` section with `check:`, `args:` and `why:`, or the line `Recheck: none — <reason>` when no registered check can measure the fix. The four checks and their arguments are in `platform/recheck/checks.py`; `task_failures` sees only the tasks in `MONITORED_TASKS`. PRs that touch only docs, tests, `*.md` or `scripts/ops/` are exempt (WORKFLOW.md "Closing Linear issues on merge").
 
 ### Isolated worktrees only
 <!-- rule-id: isolated-worktrees-only priority: 10 -->
@@ -45,11 +45,19 @@ Check file overlap before starting — `gh pr list --json files` (swarm hazard #
 
 ### Verify locally before every push, and never push onto a running CI run
 <!-- rule-id: verify-locally-before-every-push priority: 10 -->
-Before `git push` on a branch that has or will have a PR, run `make verify-full` (or the `verify-gates` skill) — it is the exact `ci-lint` + `ci-tests-unit` chain. Never push a follow-up commit to an open PR while its CI run is in progress unless that run is already red; wait for the run, then push once. Why: in Sep 1–5 2026, 12 % of all billable Actions minutes were red or cancelled runs (8 failed runs averaging 22.6 min; 47 cancelled by a follow-up push) — each one a full ~17-min run a local gate would have caught. New worktrees do not inherit the pre-push hook: run `scripts/ops/bootstrap_worktree.sh` first (mechanics in WORKFLOW.md "Worktree hygiene").
+Before `git push` on a branch that has or will have a PR, run `make prepush`. It runs the `ci-lint` gates and the unit tests (the full suite through the machine-wide lock, else the tests mapped to your changes) and writes a receipt for the tree; the pre-push hook runs the same script and skips the work when a clean green receipt for the tree exists. If the receipt names a required skill (`verify-migration`, `verify-mcp-tool`), run it, then `python -m scripts.ops.prepush --attest <skill>`. The full gates are on in every worktree of a clone where `scripts/ops/bootstrap_worktree.sh` ran in laptop mode (it sets `git config curaition.prepush.profile full`, which lives in the clone's shared config); owner containers stay on the `static` profile, which runs only `make verify`, plus `scripts/ci/verify_owner.sh`. `git config curaition.prepush.profile static` is the off switch. Never push a follow-up commit to an open PR while its CI run is in progress unless that run is already red; wait for the run, then push once. Why: in Sep 1–5 2026, 12 % of all billable Actions minutes were red or cancelled runs (8 failed runs averaging 22.6 min; 47 cancelled by a follow-up push) — each one a full ~17-min run a local gate would have caught. New worktrees do not inherit the pre-push hook: run `scripts/ops/bootstrap_worktree.sh` first (mechanics in WORKFLOW.md "Worktree hygiene"). In a Claude Code session the PreToolUse hook `.claude/hooks/prepush_receipt_guard.py` (CUR-2808) denies a `git push` that switches the hook off (`--no-verify`, `core.hooksPath`, pre-commit's `SKIP=`). With the `full` profile it also denies `gh pr create` and the GitHub MCP create-pull-request tool until a clean green `full` receipt exists for the PR's tree.
 
 ### One PR per subsystem per session; merges are the expensive unit
 <!-- rule-id: one-pr-per-subsystem-per-session priority: 10 -->
-Every merge to `staging` costs ~48 billable CI minutes (1.33 full runs — a 32 % chance of a second run from the queue-head update), seven Render builds, and a restart of every worker that discards in-flight transcript work (CUR-1390). So: same-subsystem work from one session ships as ONE PR; ≤ 2 PRs in flight per session; the whole repo stays under a budget of ~6 merges/day (WORKFLOW.md "The AI Engineering Loop"). Scout/hygiene roles never open a PR for a single-file docs fix — they batch it into the next code PR touching that area, or into the weekly hygiene pass. Never batch UNRELATED concerns to get there (golden rule 1 still holds).
+A merged PR costs about 2.2 full CI runs of a median 21 two-vCPU Blacksmith minutes each (measured 6 Nov to 6 Dec 2026), and every merge to `staging` adds seven Render builds and a restart of every worker that discards in-flight transcript work (CUR-1390). So: same-subsystem work from one session ships as ONE PR; ≤ 2 PRs in flight per session. The one enforced merge limit is five `integration → staging` trains a day (WORKFLOW.md "The AI Engineering Loop", golden rule 7). Scout/hygiene roles never open a PR for a single-file docs fix — they batch it into the next code PR touching that area, or into the weekly hygiene pass. Never batch UNRELATED concerns to get there (golden rule 1 still holds).
+
+### The second fix for a cause ships a gate or a shared helper
+<!-- rule-id: second-fix-ships-a-gate priority: 10 -->
+The second fix for the same cause ships a gate or a shared helper, not another single fix. Before you fix a bug, search Linear and `git log` for an earlier fix of the same cause. If there is one, the change that fixes this instance also stops the next one: a CI check that fails on it, or one helper that every caller uses. Example: ten tickets each filtered `is_self_mention` in one query, until `scripts/ci/check_self_mention_reads.py` (CUR-3043).
+
+### Use the ontology's words
+<!-- rule-id: use-the-ontology-words priority: 8 -->
+`docs/ONTOLOGY.md` says what each CurAItion concept is, how the concepts relate, and which overloaded words (topic, trend, signal, cluster, creator, source) mean what. Read it before you name, define or compare platform concepts, and use its words. It is generated: edit `docs/ontology/curaition.yaml` and run `python scripts/ci/generate_ontology.py`, never the page. If you build something the ontology does not describe, add it to the YAML in the same PR as `provisional`. Every entry states its audience: a new concept is `audience: internal` unless a client may read it. Only Rick moves a concept to `settled`.
 
 ### Prose memory is not a code index or an issue tracker
 <!-- rule-id: prose-not-graph priority: 10 -->
