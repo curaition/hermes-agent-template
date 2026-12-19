@@ -6,7 +6,7 @@ set -e
 # `hermes dashboard` endpoints that hit logs/, sessions/, cron/, etc. can fail
 # with opaque errors even though no auth is actually involved.
 mkdir -p /data/.hermes/cron /data/.hermes/sessions /data/.hermes/logs \
-         /data/.hermes/memories /data/.hermes/skills /data/.hermes/pairing \
+         /data/.hermes/memories /data/.hermes/skills /data/.hermes/platforms/pairing \
          /data/.hermes/hooks /data/.hermes/image_cache /data/.hermes/audio_cache \
          /data/.hermes/workspace /data/.hermes/skins /data/.hermes/plans \
          /data/.hermes/home
@@ -15,21 +15,8 @@ mkdir -p /data/.hermes/cron /data/.hermes/sessions /data/.hermes/logs \
 # stale bookkeeping logic behind, and a rebuild can never wipe the queue.
 mkdir -p /data/work/atlas
 
-# Stamp the install method as "docker" so hermes treats this as an immutable
-# container image, not a pip checkout. hermes's detect_install_method() reads
-# $HERMES_HOME/.install_method FIRST (before any .git / pip fallback). Without
-# this stamp the template falls through to "pip" — because the Dockerfile strips
-# /opt/hermes-agent/.git — and the dashboard's "Update Hermes" button then runs
-# a real `hermes update` (PyPI pip-upgrade) INSIDE the running container. That
-# upgrade is ephemeral (reverts on the next redeploy) and can desync the Python
-# package from the image's pre-built web_dist/ui-tui bundles. Stamping "docker"
-# makes that button correctly refuse with "pull a fresh image / redeploy", which
-# matches the real upgrade path here (bump HERMES_REF in Railway + redeploy).
-# Written unconditionally each boot so it stays correct and self-heals.
-printf 'docker\n' > /data/.hermes/.install_method
-
-if [ ! -f /data/.hermes/config.yaml ] && [ -f /opt/hermes-agent/cli-config.yaml.example ]; then
-  cp /opt/hermes-agent/cli-config.yaml.example /data/.hermes/config.yaml
+if [ ! -f /data/.hermes/config.yaml ]; then
+  cp /opt/hermes/cli-config.yaml.example /data/.hermes/config.yaml
 fi
 
 [ ! -f /data/.hermes/.env ] && touch /data/.hermes/.env
@@ -115,6 +102,13 @@ if [ -n "${HERMES_MCP_LINEAR_JSON}" ]; then
   chmod 600 /data/.hermes/mcp-tokens/linear.json
 fi
 
+# Bring settings, bundled skills and optional dependencies on the volume up to this image's
+# Hermes release. See bootstrap/hermes_prepare.sh.
+# shellcheck source=bootstrap/hermes_prepare.sh
+source /app/bootstrap/hermes_prepare.sh
+hermes_migrate_settings
+hermes_keep_dashboard_chats_local
+
 # Two-tier memory wiring (Hindsight plugin config, memory.provider, declarative
 # mcp_servers allowlists). See ops/docs/DESIGN.md §4.5. Env is the source of
 # truth and is re-applied every boot. Fails the boot loudly on malformed input
@@ -125,6 +119,9 @@ source /app/bootstrap/hindsight_wiring.sh
 # never crash-loop the gateway. start.sh runs under `set -e`, so the guard is required.
 materialize_hindsight_wiring /data || echo "WARN: hindsight wiring failed (rc=$?) — gateway starts without the memory-tier changes" >&2
 
+# After the wiring: it names the memory provider whose plugin has to be present.
+hermes_prepare_plugins
+
 # Clear any stale gateway PID file left over from the previous container.
 # `hermes gateway` writes /data/.hermes/gateway.pid on start but does not
 # remove it on SIGTERM. Since /data is a persistent volume, the file
@@ -132,7 +129,10 @@ materialize_hindsight_wiring /data || echo "WARN: hindsight wiring failed (rc=$?
 # "ERROR gateway.run: PID file race lost to another gateway instance".
 # No hermes process can be running at this point (we're pre-exec in a fresh
 # container), so removing the file unconditionally is safe.
-rm -f /data/.hermes/gateway.pid
+# The lock, control socket and process list go stale the same way; since Hermes 0.23 a
+# leftover control socket is fatal at gateway startup.
+rm -f /data/.hermes/gateway.pid /data/.hermes/gateway.lock /data/.hermes/gateway.sock \
+      /data/.hermes/processes.json
 
 # GitHub App identity (owner swarm Step 1, CUR-1538) — preferred over the PAT path
 # below. PRs, labels and comments show curaition-hermes[bot], and the owner

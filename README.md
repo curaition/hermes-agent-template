@@ -68,7 +68,6 @@ Message your Telegram bot. If you're a new user, a pairing request will appear i
 | `PORT` | `8080` | Web server port (set automatically by Railway) |
 | `ADMIN_USERNAME` | `admin` | Basic auth username |
 | `ADMIN_PASSWORD` | *(auto-generated)* | Basic auth password — if unset, a random password is printed to logs |
-| `HERMES_REF` | *(pinned in Dockerfile)* | Hermes Agent version to install (any upstream git tag/branch). Set this to override the Dockerfile default without editing code — see [Updating Hermes](#updating-hermes). |
 
 All other configuration (LLM provider, model, channels, tools) is managed through the admin dashboard.
 
@@ -148,12 +147,21 @@ Open `http://localhost:8080` and log in with `admin` / `changeme`.
 
 ## Updating Hermes
 
-This template pins a specific Hermes Agent release in the `Dockerfile` (`ARG HERMES_REF`). A `HERMES_REF` service variable in Railway overrides it, so if one is set, change it too. To upgrade:
+The `Dockerfile` starts from the official `nousresearch/hermes-agent` image, pinned by tag and digest. To upgrade, change both together and redeploy:
 
-- **Recommended:** set a `HERMES_REF` service variable in Railway to any upstream [release tag](https://github.com/NousResearch/hermes-agent/releases) (e.g. `v2026.6.19`), then redeploy. It's passed in as a Docker build arg and overrides the Dockerfile default — no code change needed.
-- **Or** bump `ARG HERMES_REF` in the `Dockerfile` and redeploy.
+```bash
+docker buildx imagetools inspect nousresearch/hermes-agent:vX.Y.Z   # prints the digest
+```
 
-The "Update" button inside the Hermes dashboard is a **no-op on Railway** (it detects a container install and refuses) — the image is immutable, so a runtime self-update wouldn't survive a redeploy. Bump `HERMES_REF` and redeploy instead. When jumping releases, re-check that the Dockerfile's install extras still match upstream's `pyproject.toml`.
+A `HERMES_REF` service variable no longer has any effect.
+
+Take a snapshot first (`hermes backup --quick --label pre-upgrade` on the server): a new release upgrades the settings and database on the volume. At boot, `bootstrap/hermes_prepare.sh` runs Hermes's own settings migration and installs the Hindsight plugin if it is missing.
+
+The "Update" button inside the Hermes dashboard does nothing here, because the image is immutable.
+
+`python3` on the server is Python 3.12, for our admin server and the cron jobs' scripts. Hermes runs on its own Python 3.14. Add a library a cron script needs to `requirements.txt`; one installed by hand is lost at the next deploy.
+
+A script job that needs those libraries must be a `.sh` script that calls `python3`. Hermes runs `.py` script jobs on its own Python, which does not have them.
 
 ## Credits
 

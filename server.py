@@ -59,7 +59,18 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 HERMES_HOME = os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))
 ENV_FILE = Path(HERMES_HOME) / ".env"
-PAIRING_DIR = Path(HERMES_HOME) / "pairing"
+
+
+def _pairing_dir() -> Path:
+    """Where hermes keeps pairing files: the legacy dir only while it still holds data
+    (gateway/pairing.py via get_hermes_dir, since v2026.7.1)."""
+    legacy = Path(HERMES_HOME) / "pairing"
+    if legacy.is_dir() and any(legacy.iterdir()):
+        return legacy
+    return Path(HERMES_HOME) / "platforms" / "pairing"
+
+
+PAIRING_DIR = _pairing_dir()
 PAIRING_TTL = 3600
 
 # Native Hermes dashboard — runs on loopback, fronted by our reverse proxy.
