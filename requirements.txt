@@ -8,4 +8,16 @@ httpx>=0.27.0
 # WebSockets, so we need a dedicated client library.
 websockets>=12.0
 
+# config.yaml patching (server.py, bootstrap/hermes_config_patch.py).
+pyyaml>=6.0
+
+# Used by the cron jobs' own scripts on the volume, which run on this Python, not Hermes's.
+requests>=2.32
+cryptography>=44
+psycopg2-binary>=2.9
+google-api-python-client>=2.150
+google-auth-oauthlib>=1.2
+google-auth-httplib2>=0.2
 hindsight-client>=0.6.1
+pillow>=11
+pyjwt>=2.9
